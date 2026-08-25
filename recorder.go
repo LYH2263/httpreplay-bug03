@@ -112,6 +112,5 @@ func RecorderMiddleware(rec *Recorder) func(http.Handler) http.Handler {
 }
 
 func (r *Recorder) Flush(ctx context.Context) error {
-	_ = ctx
-	return r.cassette.Flush()
+	return r.cassette.FlushContext(ctx)
 }

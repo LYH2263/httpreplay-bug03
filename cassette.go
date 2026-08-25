@@ -1,6 +1,7 @@
 package httpreplay
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -115,11 +116,16 @@ func (c *Cassette) Snapshot() Snapshot {
 }
 
 func (c *Cassette) Flush() error {
+	return c.FlushContext(context.Background())
+}
+
+// FlushContext flushes the underlying store, propagating ctx cancellation
+// through the recorder's flush path. See Store.FlushContext for semantics.
+func (c *Cassette) FlushContext(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// flush path used after recorder ignored cancel
 	if c.store != nil {
-		return c.store.Flush()
+		return c.store.FlushContext(ctx)
 	}
 	return nil
 }

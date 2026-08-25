@@ -2,6 +2,7 @@ package cassette
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,8 +55,23 @@ func (s *Store) PendingRecords() int {
 }
 
 func (s *Store) Flush() error {
+	return s.FlushContext(context.Background())
+}
+
+// FlushContext persists queued records honoring ctx cancellation.
+//
+// Cancellation is checked before the first record and after each record is
+// encoded and written. os.File writes themselves cannot be interrupted by a
+// context, so this is cooperative: when ctx is already done we abort before
+// touching the disk and return ctx.Err() without draining the queue, leaving
+// pending records intact for a later retry.
+func (s *Store) FlushContext(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	flushed := 0
 	for _, rec := range s.queue {
 		b, err := serialize.EncodeLine(rec)
 		if err != nil {
@@ -65,6 +81,13 @@ func (s *Store) Flush() error {
 			return err
 		}
 		if err := s.w.WriteByte('\n'); err != nil {
+			return err
+		}
+		flushed++
+		if err := ctx.Err(); err != nil {
+			// Cancelled mid-flush: drop only the records we already wrote so
+			// they are not double-persisted on retry; keep the rest queued.
+			s.queue = s.queue[flushed:]
 			return err
 		}
 	}
